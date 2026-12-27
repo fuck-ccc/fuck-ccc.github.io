@@ -33,6 +33,7 @@ node tools/publish.mjs drafts/我的文章.md
 
 ```bash
 publish 文章.md --tags "技术,Astro" --slug astro-notes  # 指定标签 / 网址
+publish 文章.md --no-breaks      # 不自动保留文本行换行（默认保留，适合诗歌/短句分行）
 publish 文章.md --draft          # 只保存为草稿，不提交推送
 publish 文章.md --publish        # 覆盖 draft: true，强制正式发布
 publish 文章.md --dry-run        # 预览，不写任何文件

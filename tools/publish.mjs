@@ -24,6 +24,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const POSTS_DIR = path.join(ROOT, 'src', 'content', 'posts');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DRAFTS_DIR = path.join(ROOT, 'drafts');
+// 兼容 Windows 记事本另存为时产生的 xxx.md.txt
+const MD_EXT_RE = /\.(?:md|markdown)(?:\.txt)?$/i;
 
 // ---------------------------------------------------------------------------
 // 终端输出样式
@@ -60,6 +62,7 @@ ${c.bold('选项')}
       --draft               强制标记为草稿：只写入本地文件，不提交、不推送
       --publish             强制按正式文章发布（覆盖 frontmatter 中的 draft: true）
       --keep                保留原稿文件（默认 drafts/ 中的原稿发布后会被移走）
+      --no-breaks           不自动保留普通文本行之间的换行（默认保留，适合诗歌/短句分行）
       --no-build            跳过本地 Astro 构建校验（不推荐）
       --no-push             只写入文章并本地构建，不提交、不推送
       --dry-run             仅预览将要做什么，不写任何文件
@@ -102,6 +105,7 @@ function parseArgs(argv) {
     push: true,
     dryRun: false,
     keep: false,
+    breaks: true,
     help: false,
   };
   const valueFlags = {
@@ -124,6 +128,7 @@ function parseArgs(argv) {
     if (arg === '--no-push') { opts.push = false; continue; }
     if (arg === '--dry-run') { opts.dryRun = true; continue; }
     if (arg === '--keep') { opts.keep = true; continue; }
+    if (arg === '--no-breaks') { opts.breaks = false; continue; }
     if (arg === '--') { opts.inputs.push(...argv.slice(i + 1)); break; }
 
     let name = arg;
@@ -156,7 +161,7 @@ function listMarkdown(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isFile() && /\.(md|markdown)$/i.test(d.name) && !d.name.startsWith('.'))
+    .filter((d) => d.isFile() && MD_EXT_RE.test(d.name) && !d.name.startsWith('.'))
     .map((d) => path.join(dir, d.name))
     .sort((a, b) => a.localeCompare(b, 'zh'));
 }
@@ -189,7 +194,7 @@ function resolveSources(opts) {
       if (md.length === 0) throw new UserError(`目录里没有 .md 文件: ${input}`);
       files.push(...md);
     } else {
-      if (!/\.(md|markdown)$/i.test(abs)) throw new UserError(`不是 Markdown 文件: ${input}`);
+      if (!MD_EXT_RE.test(abs)) throw new UserError(`不是 Markdown 文件: ${input}`);
       files.push(abs);
     }
   }
@@ -250,7 +255,8 @@ function stripMarkdownInline(input) {
 }
 
 /** 从正文第一段生成摘要 */
-function summarize(body) {
+function summarize(body, title = '') {
+  const titleKey = stripMarkdownInline(title);
   let inCode = false;
   for (const rawLine of body.split('\n')) {
     const line = rawLine.trim();
@@ -265,9 +271,41 @@ function summarize(body) {
     if (/^[-*+]\s/.test(line) || /^\d+[.)]\s/.test(line) || /^\|/.test(line)) continue;
     const text = stripMarkdownInline(line);
     if (!text) continue;
+    if (titleKey && text === titleKey) continue; // 跳过与标题相同的行
     return text.length > 80 ? `${text.slice(0, 80)}…` : text;
   }
   return '';
+}
+
+/**
+ * 保留普通文本行之间的换行：给连续的非空文本行末尾补两个空格（Markdown 硬换行），
+ * 避免诗歌、短句分行在渲染时被合并成一行。
+ */
+function preserveLineBreaks(body) {
+  const isPlain = (line) => {
+    if (!line || !line.trim()) return false;
+    if (/^\s/.test(line)) return false; // 缩进代码块 / 嵌套结构
+    if (/^(#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||`{3,}|~{3,}|<)/.test(line)) return false;
+    if (/^\[[^\]]+\]:/.test(line)) return false; // 链接引用定义
+    if (/^([-*_]\s*){3,}$/.test(line.trim())) return false;
+    if (/(?:  |\\)$/.test(line)) return false; // 已有硬换行
+    return true;
+  };
+  const lines = body.split('\n');
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*(`{3,}|~{3,})/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (!isPlain(line)) continue;
+    const next = lines[i + 1];
+    if (next == null || !isPlain(next)) continue;
+    lines[i] = line.replace(/\s+$/, '') + '  ';
+  }
+  return lines.join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -438,7 +476,7 @@ function extractLeadingTitle(body) {
 function makeSlug(name) {
   return String(name)
     .trim()
-    .replace(/\.(md|markdown)$/i, '')
+    .replace(MD_EXT_RE, '')
     .replace(/\s+/g, '-')
     .replace(/[\\/:*?"<>|#%]/g, '')
     .replace(/-{2,}/g, '-')
@@ -543,7 +581,7 @@ function prepareArticle(sourcePath, opts, single, usedImageNames) {
   const sourceInPosts = path.dirname(sourcePath) === POSTS_DIR;
   const relToDrafts = path.relative(DRAFTS_DIR, sourcePath);
   const sourceInsideDrafts = relToDrafts !== '' && !relToDrafts.startsWith('..') && !path.isAbsolute(relToDrafts);
-  const stem = path.basename(sourcePath).replace(/\.(md|markdown)$/i, '');
+  const stem = path.basename(sourcePath).replace(MD_EXT_RE, '');
 
   // slug
   let slug;
@@ -573,12 +611,24 @@ function prepareArticle(sourcePath, opts, single, usedImageNames) {
   if (extracted.title && (extracted.title === title || (!cliTitle && !fmTitle))) {
     body = extracted.body;
   }
+  // 若正文第一行（普通文本）与标题相同，去掉重复行
+  {
+    const lines = body.split('\n');
+    let idx = 0;
+    while (idx < lines.length && lines[idx].trim() === '') idx++;
+    if (idx < lines.length && lines[idx].trim() !== '' && stripMarkdownInline(lines[idx]) === stripMarkdownInline(title)) {
+      const rest = [...lines.slice(0, idx), ...lines.slice(idx + 1)];
+      while (rest.length && rest[0].trim() === '') rest.shift();
+      body = rest.join('\n');
+    }
+  }
   body = body.replace(/^\n+/, '').replace(/\n+$/, '');
+  if (opts.breaks) body = preserveLineBreaks(body);
 
   // 简介
   const cliDesc = single && opts.description != null ? stripMarkdownInline(str(opts.description)) : '';
   const fmDesc = stripMarkdownInline(str(fm.description));
-  const description = cliDesc || fmDesc || summarize(body);
+  const description = cliDesc || fmDesc || summarize(body, title);
 
   // 日期
   const cliDate = single && opts.date != null ? normalizeDate(opts.date, '--date') : null;
@@ -691,7 +741,7 @@ function getSiteUrl() {
 }
 
 function articleUrl(slug) {
-  return `${getSiteUrl()}/posts/${encodeURIComponent(slug)}/`;
+  return `${getSiteUrl()}/posts/${slug}/`;
 }
 
 function relToRoot(file) {
