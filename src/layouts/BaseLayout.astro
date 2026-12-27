@@ -1,0 +1,45 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const { title = '我的博客', description = '' } = Astro.props;
+const siteTitle = '我的博客';
+const fullTitle = title === siteTitle ? siteTitle : `${title} · ${siteTitle}`;
+const year = new Date().getFullYear();
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="generator" content={Astro.generator} />
+    <title>{fullTitle}</title>
+    {description && <meta name="description" content={description} />}
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta property="og:title" content={fullTitle} />
+    {description && <meta property="og:description" content={description} />}
+    <meta property="og:type" content="website" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="site-header">
+        <a class="site-title" href="/">{siteTitle}</a>
+        <nav>
+          <a href="/">首页</a>
+          <a href="/tags/">标签</a>
+        </nav>
+      </header>
+      <main>
+        <slot />
+      </main>
+      <footer class="site-footer">
+        <p>© {year} {siteTitle} · Built with <a href="https://astro.build" target="_blank" rel="noopener">Astro</a></p>
+      </footer>
+    </div>
+  </body>
+</html>

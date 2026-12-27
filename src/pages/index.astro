@@ -1,0 +1,36 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const posts = (await getCollection('posts', ({ data }) => !data.draft)).sort(
+  (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()
+);
+
+const dateFmt = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+});
+---
+
+<BaseLayout title="我的博客" description="记录技术与生活">
+  <section class="post-list">
+    {posts.length === 0 && <p>还没有文章。</p>}
+    {posts.map((post) => (
+      <article class="post-item">
+        <h2><a href={`/posts/${post.id}/`}>{post.data.title}</a></h2>
+        <p class="meta">
+          <time datetime={post.data.pubDate.toISOString()}>{dateFmt.format(post.data.pubDate)}</time>
+        </p>
+        {post.data.description && <p class="excerpt">{post.data.description}</p>}
+        {post.data.tags.length > 0 && (
+          <div class="tags">
+            {post.data.tags.map((tag) => (
+              <a class="tag" href={`/tags/${encodeURIComponent(tag)}/`}>#{tag}</a>
+            ))}
+          </div>
+        )}
+      </article>
+    ))}
+  </section>
+</BaseLayout>

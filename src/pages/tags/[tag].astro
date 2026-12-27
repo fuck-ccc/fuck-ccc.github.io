@@ -1,0 +1,42 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('posts', ({ data }) => !data.draft);
+  const tags = [...new Set(posts.flatMap((post) => post.data.tags))];
+  return tags.map((tag) => ({
+    params: { tag },
+    props: {
+      tag,
+      posts: posts
+        .filter((post) => post.data.tags.includes(tag))
+        .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()),
+    },
+  }));
+}
+
+const { tag, posts } = Astro.props;
+
+const dateFmt = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+});
+---
+
+<BaseLayout title={`标签：${tag}`}>
+  <h1>标签：#{tag}</h1>
+  <section class="post-list">
+    {posts.map((post) => (
+      <article class="post-item">
+        <h2><a href={`/posts/${post.id}/`}>{post.data.title}</a></h2>
+        <p class="meta">
+          <time datetime={post.data.pubDate.toISOString()}>{dateFmt.format(post.data.pubDate)}</time>
+        </p>
+        {post.data.description && <p class="excerpt">{post.data.description}</p>}
+      </article>
+    ))}
+  </section>
+  <p class="back"><a href="/tags/">← 全部标签</a></p>
+</BaseLayout>
