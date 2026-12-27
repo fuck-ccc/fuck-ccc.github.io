@@ -1,6 +1,9 @@
 # build output
 dist/
 output/
+
+# drafts inbox (local articles waiting to be published)
+drafts/
 .astro/
 .vercel/
 .netlify/
